@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1B4332"/>
+  <rect x="28" y="28" width="456" height="456" rx="92" stroke="#D9A441" stroke-opacity="0.35" stroke-width="6"/>
+  <!-- Dua cincin saling terkait melambangkan Bagus & Salsa -->
+  <circle cx="212" cy="218" r="82" stroke="#F4D38B" stroke-width="24"/>
+  <circle cx="300" cy="218" r="82" stroke="#FFFFFF" stroke-width="24"/>
+  <!-- Batang emas / tabungan masa depan di bagian bawah -->
+  <path d="M148 340L174 294H338L364 340H148Z" fill="#E9B949"/>
+  <rect x="132" y="340" width="248" height="44" rx="14" fill="#D49A2A"/>
+  <path d="M196 314H316" stroke="#FFF4D1" stroke-width="10" stroke-linecap="round"/>
+</svg>
