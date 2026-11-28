@@ -9,10 +9,12 @@ import {
   IconSheet
 } from './components/Icons';
 import { InstallPwaBanner } from './components/InstallPwaBanner';
+import { LoginGateScreen } from './components/LoginGateScreen';
 import { PinLockScreen } from './components/PinLockScreen';
 import { ReceiptLightboxModal } from './components/ReceiptLightboxModal';
 import { SettingsModal } from './components/SettingsModal';
 import {
+  clearLocalSavingsState,
   isCloudConfigured,
   loadDeviceProfile,
   loadLocalSavingsState,
@@ -30,14 +32,7 @@ import {
   savePinLockConfig
 } from './lib/pinLock';
 import {
-  applyAddGold,
-  applyAddTransfer,
-  applyDeleteGold,
-  applyDeleteTransfer,
-  applyUpdateGold,
-  applyUpdateMonthRow,
-  applyUpdateTransfer,
-  createSampleFromSheet,
+  createEmptySavingsState,
   getMonthByRowIndex,
   type GoldInput,
   type NewTransferInput,
@@ -60,8 +55,10 @@ import { RecordTransferView } from './views/RecordTransferView';
 
 export function App(): React.ReactElement {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
-  const [savings, setSavings] = useState<SavingsState>(() => loadLocalSavingsState());
   const [syncConfig, setSyncConfig] = useState<SyncConfig>(() => loadSyncConfig());
+  const [savings, setSavings] = useState<SavingsState>(() =>
+    isCloudConfigured(loadSyncConfig()) ? loadLocalSavingsState() : createEmptySavingsState()
+  );
   const [profile, setProfile] = useState<DeviceProfile>(() => loadDeviceProfile());
   const [pinConfig, setPinConfig] = useState<PinLockConfig>(() => loadPinLockConfig());
   const [isLocked, setIsLocked] = useState<boolean>(() => loadPinLockConfig().enabled);
@@ -80,38 +77,64 @@ export function App(): React.ReactElement {
   const hiddenSinceRef = useRef<number | null>(null);
   const lastSyncMsRef = useRef<number>(0);
 
+  const isAuthenticated = isCloudConfigured(syncConfig);
+
   useEffect(() => {
-    saveLocalSavingsState(savings);
-  }, [savings]);
+    if (isAuthenticated) {
+      saveLocalSavingsState(savings);
+    }
+  }, [savings, isAuthenticated]);
 
   const showTempNotice = useCallback((msg: string) => {
     setBannerNotice(msg);
     window.setTimeout(() => setBannerNotice(null), 3500);
   }, []);
 
-  const performCloudSync = useCallback(async (cfg: SyncConfig) => {
-    if (!isCloudConfigured(cfg)) return;
-    setIsBusy(true);
-    setSyncError(null);
-    try {
-      const res = await syncFromGoogleSheet(cfg);
-      lastSyncMsRef.current = Date.now();
-      setSavings(res.state);
-      const updated: SyncConfig = {
-        ...cfg,
-        spreadsheetName: res.spreadsheetName || cfg.spreadsheetName,
-        spreadsheetUrl: res.spreadsheetUrl || cfg.spreadsheetUrl,
-        mainSheetName: res.mainSheetName || cfg.mainSheetName,
-        lastSyncedAt: getNowTime()
-      };
-      setSyncConfig(updated);
-      saveSyncConfig(updated);
-    } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Gagal menyinkronkan Google Sheet.');
-    } finally {
-      setIsBusy(false);
-    }
+  const logoutAndWipeSession = useCallback((reason?: string) => {
+    const emptyCfg: SyncConfig = { scriptUrl: '', secretPin: '' };
+    setSyncConfig(emptyCfg);
+    saveSyncConfig(emptyCfg);
+    clearLocalSavingsState();
+    setSavings(createEmptySavingsState());
+    setIsSettingsOpen(false);
+    setEditingTransfer(null);
+    setLightboxImage(null);
+    setSyncError(reason || null);
   }, []);
+
+  const performCloudSync = useCallback(
+    async (cfg: SyncConfig) => {
+      if (!isCloudConfigured(cfg)) return;
+      setIsBusy(true);
+      setSyncError(null);
+      try {
+        const res = await syncFromGoogleSheet(cfg);
+        lastSyncMsRef.current = Date.now();
+        setSavings(res.state);
+        const updated: SyncConfig = {
+          ...cfg,
+          spreadsheetName: res.spreadsheetName || cfg.spreadsheetName,
+          spreadsheetUrl: res.spreadsheetUrl || cfg.spreadsheetUrl,
+          mainSheetName: res.mainSheetName || cfg.mainSheetName,
+          lastSyncedAt: getNowTime()
+        };
+        setSyncConfig(updated);
+        saveSyncConfig(updated);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Gagal menyinkronkan Google Sheet.';
+        // Jika PIN sudah diganti / ditolak server, keluarkan sesi dan kembalikan ke layar login
+        if (message.toLowerCase().includes('pin rahasia tidak cocok')) {
+          logoutAndWipeSession(message);
+        } else {
+          setSyncError(message);
+        }
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [logoutAndWipeSession]
+  );
 
   useEffect(() => {
     if (isCloudConfigured(syncConfig)) {
@@ -141,6 +164,41 @@ export function App(): React.ReactElement {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [pinConfig.enabled, pinConfig.autoLockMinutes, syncConfig, performCloudSync]);
 
+  const handleLogin = async (nextCfg: SyncConfig, member: SaverMember) => {
+    setIsBusy(true);
+    setSyncError(null);
+    try {
+      const res = await syncFromGoogleSheet(nextCfg);
+      lastSyncMsRef.current = Date.now();
+      const nextProfile: DeviceProfile = { activeMember: member };
+      setProfile(nextProfile);
+      saveDeviceProfile(nextProfile);
+      setRecordMember(member);
+
+      const saved: SyncConfig = {
+        ...nextCfg,
+        spreadsheetName: res.spreadsheetName,
+        spreadsheetUrl: res.spreadsheetUrl,
+        mainSheetName: res.mainSheetName,
+        lastSyncedAt: getNowTime()
+      };
+      setSavings(res.state);
+      saveLocalSavingsState(res.state);
+      setSyncConfig(saved);
+      saveSyncConfig(saved);
+      setActiveTab('overview');
+      showTempNotice(`Berhasil masuk sebagai ${member} (${res.spreadsheetName || 'Google Sheet Aktif'}).`);
+    } catch (err) {
+      setSyncError(
+        err instanceof Error
+          ? err.message
+          : 'Login gagal. Pastikan Web App URL dan PIN Rahasia benar.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const handleSaveAndSyncConfig = async (nextCfg: SyncConfig) => {
     setIsBusy(true);
     setSyncError(null);
@@ -166,14 +224,6 @@ export function App(): React.ReactElement {
     }
   };
 
-  const handleDisconnectCloud = () => {
-    const emptyCfg: SyncConfig = { scriptUrl: '', secretPin: '' };
-    setSyncConfig(emptyCfg);
-    saveSyncConfig(emptyCfg);
-    setSyncError(null);
-    setIsSettingsOpen(false);
-  };
-
   const handleChangeMember = (member: SaverMember) => {
     const next = { activeMember: member };
     setProfile(next);
@@ -184,137 +234,117 @@ export function App(): React.ReactElement {
   const handleSaveTransfer = async (input: NewTransferInput, receiptBase64?: string) => {
     const id = `tmd_${Date.now()}`;
     const monthLabel = getMonthByRowIndex(savings.months, input.rowIndex)?.monthLabel || '';
-    if (isCloudConfigured(syncConfig)) {
-      setIsBusy(true);
-      try {
-        const remote = await pushActionToGoogleSheet(syncConfig, 'addTransfer', {
-          id,
-          date: input.date,
-          time: input.time,
-          rowIndex: input.rowIndex,
-          periodLabel: monthLabel,
-          member: input.member,
-          kind: input.kind,
-          amount: input.amount,
-          method: input.method,
-          note: input.note,
-          receiptBase64,
-          receiptFileName: input.receiptFileName
-        });
-        setSavings(remote);
-      } finally {
-        setIsBusy(false);
-      }
-    } else {
-      setSavings((prev) => applyAddTransfer(prev, input, id));
+    setIsBusy(true);
+    try {
+      const remote = await pushActionToGoogleSheet(syncConfig, 'addTransfer', {
+        id,
+        date: input.date,
+        time: input.time,
+        rowIndex: input.rowIndex,
+        periodLabel: monthLabel,
+        member: input.member,
+        kind: input.kind,
+        amount: input.amount,
+        method: input.method,
+        note: input.note,
+        receiptBase64,
+        receiptFileName: input.receiptFileName
+      });
+      setSavings(remote);
+    } finally {
+      setIsBusy(false);
     }
   };
 
   const handleUpdateTransfer = async (input: UpdateTransferInput) => {
     const monthLabel = getMonthByRowIndex(savings.months, input.rowIndex)?.monthLabel || '';
-    if (isCloudConfigured(syncConfig)) {
-      setIsBusy(true);
-      try {
-        const remote = await pushActionToGoogleSheet(syncConfig, 'updateTransfer', {
-          ...input,
-          periodLabel: monthLabel
-        });
-        setSavings(remote);
-        showTempNotice('Catatan transferan dan rekap bulanan berhasil diperbarui.');
-      } finally {
-        setIsBusy(false);
-      }
-    } else {
-      setSavings((prev) => applyUpdateTransfer(prev, input));
+    setIsBusy(true);
+    try {
+      const remote = await pushActionToGoogleSheet(syncConfig, 'updateTransfer', {
+        ...input,
+        periodLabel: monthLabel
+      });
+      setSavings(remote);
       showTempNotice('Catatan transferan dan rekap bulanan berhasil diperbarui.');
+    } finally {
+      setIsBusy(false);
     }
   };
 
   const handleDeleteTransfer = async (transferId: string) => {
-    if (isCloudConfigured(syncConfig)) {
-      setIsBusy(true);
-      try {
-        const remote = await pushActionToGoogleSheet(syncConfig, 'deleteTransfer', {
-          id: transferId
-        });
-        setSavings(remote);
-        showTempNotice('Transferan dihapus dan angka bulan otomatis disesuaikan.');
-      } finally {
-        setIsBusy(false);
-      }
-    } else {
-      setSavings((prev) => applyDeleteTransfer(prev, transferId));
+    setIsBusy(true);
+    try {
+      const remote = await pushActionToGoogleSheet(syncConfig, 'deleteTransfer', {
+        id: transferId
+      });
+      setSavings(remote);
       showTempNotice('Transferan dihapus dan angka bulan otomatis disesuaikan.');
+    } finally {
+      setIsBusy(false);
     }
   };
 
   const handleUpdateMonthRow = async (input: UpdateMonthRowInput) => {
-    if (isCloudConfigured(syncConfig)) {
-      setIsBusy(true);
-      try {
-        const remote = await pushActionToGoogleSheet(syncConfig, 'updateMonthRow', { ...input });
-        setSavings(remote);
-        showTempNotice('Angka rekap bulan berhasil disimpan ke Google Sheet.');
-      } finally {
-        setIsBusy(false);
-      }
-    } else {
-      setSavings((prev) => applyUpdateMonthRow(prev, input));
-      showTempNotice('Angka rekap bulan berhasil diperbarui.');
+    setIsBusy(true);
+    try {
+      const remote = await pushActionToGoogleSheet(syncConfig, 'updateMonthRow', { ...input });
+      setSavings(remote);
+      showTempNotice('Angka rekap bulan berhasil disimpan ke Google Sheet.');
+    } finally {
+      setIsBusy(false);
     }
   };
 
   const handleAddGold = async (input: GoldInput) => {
-    if (isCloudConfigured(syncConfig)) {
-      setIsBusy(true);
-      try {
-        const remote = await pushActionToGoogleSheet(syncConfig, 'addGold', { ...input });
-        setSavings(remote);
-        showTempNotice('Catatan pembelian emas tersimpan ke Google Sheet.');
-      } finally {
-        setIsBusy(false);
-      }
-    } else {
-      setSavings((prev) => applyAddGold(prev, input));
-      showTempNotice('Catatan pembelian emas berhasil ditambahkan.');
+    setIsBusy(true);
+    try {
+      const remote = await pushActionToGoogleSheet(syncConfig, 'addGold', { ...input });
+      setSavings(remote);
+      showTempNotice('Catatan pembelian emas tersimpan ke Google Sheet.');
+    } finally {
+      setIsBusy(false);
     }
   };
 
   const handleUpdateGold = async (rowIndex: number, input: GoldInput) => {
-    if (isCloudConfigured(syncConfig)) {
-      setIsBusy(true);
-      try {
-        const remote = await pushActionToGoogleSheet(syncConfig, 'updateGold', {
-          rowIndex,
-          ...input
-        });
-        setSavings(remote);
-        showTempNotice('Data konversi emas diperbarui.');
-      } finally {
-        setIsBusy(false);
-      }
-    } else {
-      setSavings((prev) => applyUpdateGold(prev, rowIndex, input));
+    setIsBusy(true);
+    try {
+      const remote = await pushActionToGoogleSheet(syncConfig, 'updateGold', {
+        rowIndex,
+        ...input
+      });
+      setSavings(remote);
       showTempNotice('Data konversi emas diperbarui.');
+    } finally {
+      setIsBusy(false);
     }
   };
 
   const handleDeleteGold = async (rowIndex: number) => {
-    if (isCloudConfigured(syncConfig)) {
-      setIsBusy(true);
-      try {
-        const remote = await pushActionToGoogleSheet(syncConfig, 'deleteGold', { rowIndex });
-        setSavings(remote);
-        showTempNotice('Catatan pembelian emas dihapus.');
-      } finally {
-        setIsBusy(false);
-      }
-    } else {
-      setSavings((prev) => applyDeleteGold(prev, rowIndex));
+    setIsBusy(true);
+    try {
+      const remote = await pushActionToGoogleSheet(syncConfig, 'deleteGold', { rowIndex });
+      setSavings(remote);
       showTempNotice('Catatan pembelian emas dihapus.');
+    } finally {
+      setIsBusy(false);
     }
   };
 
+  // GERBANG LOGIN WAJIB: Tidak bisa melihat halaman utama tanpa Web App URL & PIN Rahasia
+  if (!isAuthenticated) {
+    return (
+      <LoginGateScreen
+        initialConfig={syncConfig}
+        initialMember={profile.activeMember}
+        isBusy={isBusy}
+        errorMsg={syncError}
+        onLogin={handleLogin}
+      />
+    );
+  }
+
+  // Layar Kunci PIN Lokal (jika diaktifkan pada perangkat)
   if (isLocked && pinConfig.enabled) {
     return (
       <PinLockScreen
@@ -323,15 +353,11 @@ export function App(): React.ReactElement {
         onResetPinAndClearLocal={() => {
           setPinConfig(clearPinLockConfig());
           setIsLocked(false);
-          if (isCloudConfigured(syncConfig)) {
-            void performCloudSync(syncConfig);
-          }
+          logoutAndWipeSession('PIN lokal direset. Silakan masuk ulang dengan Web App URL dan PIN Rahasia.');
         }}
       />
     );
   }
-
-  const cloudActive = isCloudConfigured(syncConfig);
 
   const navItems: Array<{ key: ActiveTab; label: string; icon: React.ReactElement }> = [
     { key: 'overview', label: 'Ringkasan', icon: <IconHome className="w-4 h-4" /> },
@@ -359,7 +385,7 @@ export function App(): React.ReactElement {
                 Tabungan Masa Depan
               </h1>
               <p className="text-[10px] font-semibold text-[#4B5563] truncate">
-                HP {profile.activeMember} • {cloudActive ? 'Sheet Tersambung' : 'Pratinjau Lokal'}
+                HP {profile.activeMember} • {syncConfig.spreadsheetName || 'Sheet Terverifikasi'}
               </p>
             </div>
           </div>
@@ -375,28 +401,22 @@ export function App(): React.ReactElement {
                 <IconLock className="w-4 h-4" />
               </button>
             )}
-            {cloudActive && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void performCloudSync(syncConfig)}
-                aria-label="Segarkan data dari Google Sheet"
-                className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[#E5E7EB] bg-[#FAF9F6] px-2.5 text-xs font-bold text-[#111827]"
-              >
-                {isBusy ? '...' : 'Sync'}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void performCloudSync(syncConfig)}
+              aria-label="Segarkan data dari Google Sheet"
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[#E5E7EB] bg-[#FAF9F6] px-2.5 text-xs font-bold text-[#111827]"
+            >
+              {isBusy ? '...' : 'Sync'}
+            </button>
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
-              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold ${
-                cloudActive
-                  ? 'bg-[#ECFDF5] text-[#0D6848] border border-[#A7F3D0]'
-                  : 'bg-[#1B4332] text-white'
-              }`}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold bg-[#ECFDF5] text-[#0D6848] border border-[#A7F3D0]"
             >
               <IconSheet className="w-4 h-4" />
-              <span>{cloudActive ? 'Sheet' : 'Sambung'}</span>
+              <span>Akun</span>
             </button>
           </div>
         </header>
@@ -434,7 +454,6 @@ export function App(): React.ReactElement {
             <OverviewView
               state={savings}
               activeMember={profile.activeMember}
-              cloudConnected={cloudActive}
               onQuickRecord={(member, rowIdx) => {
                 setRecordMember(member);
                 setPreselectedRowIdx(rowIdx);
@@ -442,7 +461,6 @@ export function App(): React.ReactElement {
               }}
               onOpenRecap={() => setActiveTab('recap')}
               onOpenHistory={() => setActiveTab('history')}
-              onOpenSettings={() => setIsSettingsOpen(true)}
             />
           )}
 
@@ -522,7 +540,7 @@ export function App(): React.ReactElement {
           syncError={syncError}
           onClose={() => setIsSettingsOpen(false)}
           onSaveAndSync={handleSaveAndSyncConfig}
-          onDisconnect={handleDisconnectCloud}
+          onDisconnect={() => logoutAndWipeSession()}
           onChangeMember={handleChangeMember}
           onUpdatePinConfig={(nextPin) => {
             setPinConfig(nextPin);
@@ -531,10 +549,6 @@ export function App(): React.ReactElement {
           onDisablePin={() => {
             setPinConfig(clearPinLockConfig());
             setIsLocked(false);
-          }}
-          onResetSampleData={() => {
-            setSavings(createSampleFromSheet());
-            showTempNotice('Data pratinjau sesuai snapshot Google Sheet dimuat ulang.');
           }}
         />
 

@@ -115,59 +115,6 @@ export function createEmptySavingsState(): SavingsState {
   };
 }
 
-/**
- * Data awal sesuai snapshot tab "bismillah " saat analisis untuk mode pratinjau lokal
- * sebelum pengguna menyambungkan Web App URL Google Sheet.
- */
-export function createSampleFromSheet(): SavingsState {
-  const months = buildEmptyMonthlyPlan();
-  const initialValues: Array<[number, number, number]> = [
-    [2, 2_000_000, 3_000_000], // Jan 2026
-    [3, 0, 1_581_000], // Feb 2026
-    [4, 0, 1_500_000], // Mar 2026
-    [5, 1_000_000, 1_600_000], // Apr 2026
-    [6, 0, 1_000_000], // Mei 2026
-    [7, 2_000_000, 1_000_000], // Jun 2026
-    [8, 401_000, 1_000_000], // Jul 2026
-    [9, 1_599_000, 1_000_000], // Agu 2026
-    [10, -11_999_000, 1_000_000], // Sep 2026
-    [11, 3_000_000, 0], // Okt 2026
-    [12, 2_000_000, 1_000_000] // Nov 2026
-  ];
-
-  const mappedMonths = months.map((row) => {
-    const found = initialValues.find(([idx]) => idx === row.rowIndex);
-    if (!found) return row;
-    const [, salsa, bagus] = found;
-    const total = salsa + bagus;
-    return {
-      ...row,
-      salsa,
-      bagus,
-      total,
-      surplus: Math.max(0, total - row.target)
-    };
-  });
-
-  const goldConversions: GoldConversion[] = [
-    {
-      rowIndex: 2,
-      no: 1,
-      purchaseDate: '2026-01-24',
-      grams: 2,
-      goldPrice: 6_571_000,
-      buybackPrice: 2_897_000
-    }
-  ];
-
-  return {
-    months: mappedMonths,
-    transfers: [],
-    goldConversions,
-    isSampleData: true
-  };
-}
-
 export function findRowIndexForDate(months: MonthlyPlanRow[], isoDate: string): number {
   const prefix = isoDate.slice(0, 7);
   const exact = months.find((m) => m.periodKey === prefix);

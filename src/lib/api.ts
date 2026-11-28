@@ -1,4 +1,4 @@
-import { buildEmptyMonthlyPlan, createSampleFromSheet } from './savingsEngine';
+import { buildEmptyMonthlyPlan, createEmptySavingsState } from './savingsEngine';
 import type {
   DeviceProfile,
   GoldConversion,
@@ -15,7 +15,7 @@ const STORAGE_PROFILE_KEY = 'tmd_device_profile_v1';
 export function loadLocalSavingsState(): SavingsState {
   try {
     const raw = localStorage.getItem(STORAGE_STATE_KEY);
-    if (!raw) return createSampleFromSheet();
+    if (!raw) return createEmptySavingsState();
     const parsed = JSON.parse(raw) as Partial<SavingsState>;
     return {
       months:
@@ -24,10 +24,18 @@ export function loadLocalSavingsState(): SavingsState {
           : buildEmptyMonthlyPlan(),
       transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
       goldConversions: Array.isArray(parsed.goldConversions) ? parsed.goldConversions : [],
-      isSampleData: Boolean(parsed.isSampleData)
+      isSampleData: false
     };
   } catch {
-    return createSampleFromSheet();
+    return createEmptySavingsState();
+  }
+}
+
+export function clearLocalSavingsState(): void {
+  try {
+    localStorage.removeItem(STORAGE_STATE_KEY);
+  } catch {
+    // Abaikan jika storage terbatas
   }
 }
 

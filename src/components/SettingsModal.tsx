@@ -18,7 +18,6 @@ interface SettingsModalProps {
   onChangeMember: (member: SaverMember) => void;
   onUpdatePinConfig: (nextPin: PinLockConfig) => void;
   onDisablePin: () => void;
-  onResetSampleData: () => void;
 }
 
 type PinFormMode = 'idle' | 'setup' | 'change' | 'disable';
@@ -35,8 +34,7 @@ export function SettingsModal({
   onDisconnect,
   onChangeMember,
   onUpdatePinConfig,
-  onDisablePin,
-  onResetSampleData
+  onDisablePin
 }: SettingsModalProps): React.ReactElement | null {
   const [scriptUrl, setScriptUrl] = useState(config.scriptUrl);
   const [secretPin, setSecretPin] = useState(config.secretPin);
@@ -265,9 +263,9 @@ export function SettingsModal({
             <button
               type="button"
               onClick={onDisconnect}
-              className="w-full min-h-[42px] rounded-xl border border-[#D1D5DB] bg-white px-4 text-xs font-bold text-[#4B5563]"
+              className="w-full min-h-[44px] rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 text-xs font-bold text-[#9F1D2C] hover:bg-[#FEE2E2]"
             >
-              Putuskan Koneksi Cloud
+              Keluar (Logout & Hapus Sesi di HP Ini)
             </button>
           )}
         </form>
@@ -475,19 +473,6 @@ export function SettingsModal({
             <p role="status" className="text-[11px] font-semibold text-[#0D6848] px-1">
               {updateMsg}
             </p>
-          )}
-
-          {!connected && (
-            <button
-              type="button"
-              onClick={() => {
-                onResetSampleData();
-                onClose();
-              }}
-              className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#4B5563]"
-            >
-              Muat Ulang Snapshot Awal Google Sheet (Mode Lokal)
-            </button>
           )}
         </section>
       </div>

@@ -11,21 +11,17 @@ import type { SaverMember, SavingsState } from '../lib/types';
 interface OverviewViewProps {
   state: SavingsState;
   activeMember: SaverMember;
-  cloudConnected: boolean;
   onQuickRecord: (member: SaverMember, rowIndex?: number) => void;
   onOpenRecap: () => void;
   onOpenHistory: () => void;
-  onOpenSettings: () => void;
 }
 
 export function OverviewView({
   state,
   activeMember,
-  cloudConnected,
   onQuickRecord,
   onOpenRecap,
-  onOpenHistory,
-  onOpenSettings
+  onOpenHistory
 }: OverviewViewProps): React.ReactElement {
   const [hideAmounts, setHideAmounts] = useState(false);
 
@@ -46,25 +42,6 @@ export function OverviewView({
 
   return (
     <div className="space-y-4">
-      {/* Banner status koneksi jika masih mode pratinjau lokal */}
-      {!cloudConnected && (
-        <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-[#92400E]">Mode Pratinjau Lokal</p>
-            <p className="text-[11px] text-[#78350F]">
-              Sambungkan Google Sheet Anda agar HP Bagus & Salsa otomatis sinkron.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="min-h-[38px] shrink-0 rounded-xl bg-[#92400E] px-3 text-[11px] font-bold text-white"
-          >
-            Sambungkan
-          </button>
-        </div>
-      )}
-
       {/* Hero Card Total Tabungan Bersama */}
       <section
         aria-label="Total Tabungan Masa Depan"
